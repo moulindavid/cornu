@@ -1133,10 +1133,12 @@ dependencies = [
  "anstyle",
  "clap",
  "cornu-core",
+ "cornu-import",
  "cornu-storage",
  "serde_json",
  "tempfile",
  "tokio",
+ "url",
  "wiremock",
 ]
 
