@@ -12,9 +12,11 @@ anstream.workspace = true
 anstyle.workspace = true
 clap.workspace = true
 cornu-core.workspace = true
+cornu-import.workspace = true
 cornu-storage.workspace = true
 serde_json.workspace = true
 tokio = { workspace = true, features = ["macros", "rt-multi-thread", "sync"] }
+url.workspace = true
 
 [dev-dependencies]
 serde_json.workspace = true

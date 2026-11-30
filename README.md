@@ -65,7 +65,16 @@ cornu-cli run users --env dev --var id=7         # a folder, then a summary
 cornu-cli run --env ci --data users.csv --bail   # the whole workspace, once per CSV row
 cornu-cli run --env ci --junit report.xml        # also a JUnit report for CI
 cornu-cli envs                                   # environments, secrets hidden
+
+cornu-cli init                                   # make the current folder a workspace
+cornu-cli import collection.json env.json        # Postman collections and environments
+cornu-cli import openapi.yaml --into vendors     # OpenAPI / Swagger, into a folder
+cornu-cli import https://api.example.com         # finds the spec from a base URL or docs page
+pbpaste | cornu-cli import -                     # a curl command, from standard input
 ```
+
+`import` recognizes what each file holds (`--kind` overrides it), checks every source before
+writing anything, and `--dry-run` shows what would be imported.
 
 `--json` prints a stable JSON document instead of text, for scripts and agents: the resolved
 request (secret values hidden unless `--show-secrets`), the response, captures, test results and

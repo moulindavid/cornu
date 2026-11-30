@@ -16,6 +16,49 @@ pub enum ImportError {
     Unsupported(String),
 }
 
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub enum Format {
+    PostmanCollection,
+    PostmanEnvironment,
+    OpenApi,
+    Curl,
+}
+
+impl Format {
+    pub fn label(self) -> &'static str {
+        match self {
+            Format::PostmanCollection => "Postman collection",
+            Format::PostmanEnvironment => "Postman environment",
+            Format::OpenApi => "OpenAPI / Swagger spec",
+            Format::Curl => "curl command",
+        }
+    }
+}
+
+/// Recognizes what a file exported from another tool holds, from its content alone.
+pub fn detect(text: &str) -> Option<Format> {
+    if curl::is_curl(text) {
+        return Some(Format::Curl);
+    }
+    let value: serde_json::Value = match serde_json::from_str(text) {
+        Ok(value) => value,
+        Err(_) => serde_yaml_ng::from_str(text).ok()?,
+    };
+    let object = value.as_object()?;
+    if object.contains_key("openapi") || object.contains_key("swagger") {
+        Some(Format::OpenApi)
+    } else if object.contains_key("info") && object.contains_key("item") {
+        Some(Format::PostmanCollection)
+    } else if object
+        .get("values")
+        .is_some_and(serde_json::Value::is_array)
+    {
+        Some(Format::PostmanEnvironment)
+    } else {
+        None
+    }
+}
+
 /// A collection read from another tool, not yet written to a workspace.
 #[derive(Debug, Clone, PartialEq, Eq)]
 pub struct Collection {
@@ -73,5 +116,29 @@ impl ImportedFolder {
             }
         }
         Ok(path)
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn formats_are_recognized_from_the_content() {
+        let postman = r#"{"info": {"name": "Demo", "schema": "https://schema.getpostman.com/json/collection/v2.1.0/collection.json"}, "item": []}"#;
+        assert_eq!(detect(postman), Some(Format::PostmanCollection));
+        let environment = r#"{"name": "dev", "values": [{"key": "base", "value": "x"}]}"#;
+        assert_eq!(detect(environment), Some(Format::PostmanEnvironment));
+        assert_eq!(
+            detect(r#"{"openapi": "3.0.0", "paths": {}}"#),
+            Some(Format::OpenApi)
+        );
+        assert_eq!(detect("swagger: '2.0'\npaths: {}\n"), Some(Format::OpenApi));
+        assert_eq!(
+            detect("curl -X POST https://api.example/users"),
+            Some(Format::Curl)
+        );
+        assert_eq!(detect(r#"{"hello": "world"}"#), None);
+        assert_eq!(detect("just text"), None);
     }
 }
