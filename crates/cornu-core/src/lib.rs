@@ -8,6 +8,7 @@ mod exchange;
 pub mod graphql;
 mod grpc;
 mod http;
+mod iap;
 pub mod key_value;
 mod method;
 mod oauth2;
@@ -28,6 +29,7 @@ pub use environment::Environment;
 pub use exchange::{Exchange, exchange};
 pub use grpc::{GrpcMethod, is_grpc_url};
 pub use http::{ClientOptions, HttpClient, ProxyMode, SendError};
+pub use iap::{GoogleIap, IapHeader, IapToken, default_credentials_path};
 pub use key_value::KeyValue;
 pub use method::{InvalidMethod, Method};
 pub use oauth2::{
