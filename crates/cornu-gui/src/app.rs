@@ -2054,6 +2054,14 @@ impl eframe::App for CornuApp {
             let result = self.apply_client_options(options);
             self.client_settings.applied(result);
         }
+        if let Some(config) = self.client_settings.take_check() {
+            let pending =
+                self.worker.run(
+                    ui.ctx(),
+                    |client| async move { client.iap_token(&config).await },
+                );
+            self.client_settings.start_check(pending);
+        }
         self.dialogs(ui.ctx());
         if self.palette.is_open() {
             let entries = self.palette_entries();

@@ -7,6 +7,7 @@ use reqwest::{multipart, redirect};
 use serde::{Deserialize, Serialize};
 use url::Url;
 
+use crate::iap::{GoogleIap, IapCache, IapHeader, IapToken};
 use crate::{
     Auth, Body, CookieJar, OAuth2, PartValue, Request, Response, Token, TokenStore, key_value,
 };
@@ -32,6 +33,8 @@ pub struct ClientOptions {
     /// PEM file holding the client certificate chain and its private key, for mutual TLS.
     #[serde(skip_serializing_if = "Option::is_none")]
     pub client_certificate: Option<PathBuf>,
+    #[serde(skip_serializing_if = "Option::is_none")]
+    pub iap: Option<GoogleIap>,
 }
 
 const DEFAULT_TIMEOUT: Duration = Duration::from_secs(30);
@@ -47,6 +50,7 @@ impl Default for ClientOptions {
             insecure: false,
             ca_certificate: None,
             client_certificate: None,
+            iap: None,
         }
     }
 }
@@ -59,9 +63,14 @@ impl ClientOptions {
     /// With certificate paths made absolute against `root`.
     pub fn relative_to(&self, root: &Path) -> Self {
         let mut options = self.clone();
+        let iap = options
+            .iap
+            .as_mut()
+            .and_then(|iap| iap.credentials.as_mut());
         for path in [&mut options.ca_certificate, &mut options.client_certificate]
             .into_iter()
             .flatten()
+            .chain(iap)
         {
             *path = root.join(&*path);
         }
@@ -160,6 +169,8 @@ pub enum SendError {
     Grpc(String),
     #[error("{0}")]
     Script(String),
+    #[error("Google IAP: {0}")]
+    Iap(String),
     #[error("request timed out")]
     Timeout,
     #[error("cancelled")]
@@ -201,6 +212,7 @@ pub struct HttpClient {
     plain: Option<reqwest::Client>,
     tokens: TokenStore,
     pub(crate) options: std::sync::Arc<ClientOptions>,
+    iap: IapCache,
 }
 
 fn builder(options: &ClientOptions) -> Result<reqwest::ClientBuilder, SendError> {
@@ -274,6 +286,7 @@ impl HttpClient {
             plain: None,
             tokens: TokenStore::default(),
             options: std::sync::Arc::new(options.clone()),
+            iap: IapCache::default(),
         })
     }
 
@@ -286,6 +299,7 @@ impl HttpClient {
             plain: Some(builder(options)?.build()?),
             tokens: TokenStore::default(),
             options: std::sync::Arc::new(options.clone()),
+            iap: IapCache::default(),
         })
     }
 
@@ -331,6 +345,7 @@ impl HttpClient {
         let request = &*self.authorized(request).await?;
         let url = build_url(request)?;
         let mut headers = build_headers(request)?;
+        self.add_iap(url.host_str(), &mut headers).await?;
         let method = reqwest::Method::from_bytes(request.method.as_str().as_bytes())
             .map_err(|_| SendError::Http(format!("invalid method {}", request.method)))?;
 
@@ -386,7 +401,38 @@ impl HttpClient {
 
     /// The request's headers with its auth, as gRPC metadata.
     pub(crate) async fn headers(&self, request: &Request) -> Result<HeaderMap, SendError> {
-        build_headers(&*self.authorized(request).await?)
+        let mut headers = build_headers(&*self.authorized(request).await?)?;
+        let url = Url::parse(request.url.trim()).ok();
+        self.add_iap(url.as_ref().and_then(Url::host_str), &mut headers)
+            .await?;
+        Ok(headers)
+    }
+
+    /// A header set on the request by hand is kept.
+    async fn add_iap(&self, host: Option<&str>, headers: &mut HeaderMap) -> Result<(), SendError> {
+        let Some(config) = &self.options.iap else {
+            return Ok(());
+        };
+        if !host.is_some_and(|host| config.applies_to(host)) {
+            return Ok(());
+        }
+        let name = HeaderName::from_static(match config.header {
+            IapHeader::ProxyAuthorization => "proxy-authorization",
+            IapHeader::Authorization => "authorization",
+        });
+        if headers.contains_key(&name) {
+            return Ok(());
+        }
+        let token = crate::iap::token(&self.client, &self.iap, config).await?;
+        let value = HeaderValue::from_str(&format!("Bearer {}", token.token))
+            .map_err(|_| SendError::Iap("the token is not a valid header value".into()))?;
+        headers.insert(name, value);
+        Ok(())
+    }
+
+    /// The token requests to IAP hosts carry, fetched now unless still valid.
+    pub async fn iap_token(&self, config: &GoogleIap) -> Result<IapToken, SendError> {
+        crate::iap::token(&self.client, &self.iap, config).await
     }
 }
 
