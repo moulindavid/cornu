@@ -7,7 +7,7 @@ version = "0.1.0"
 edition = "2024"
 license = "GPL-3.0-or-later"
 repository = "https://github.com/moulindavid/cornu"
-rust-version = "1.95"
+rust-version = "1.96"
 
 [workspace.dependencies]
 anstream = "1"
@@ -19,7 +19,7 @@ cornu-import = { path = "crates/cornu-import" }
 cornu-storage = { path = "crates/cornu-storage" }
 csv = "1"
 cookie_store = { version = "0.22", default-features = false, features = ["serde_json"] }
-eframe = "0.37"
+eframe = "0.38"
 fastrand = "2"
 hmac = "0.13"
 http = "1"
