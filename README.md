@@ -26,19 +26,12 @@ and plain text files you can commit to git.
 
 ## Installing
 
-Each release on GitHub ships `cornu` (the app) and `cornu-cli` for Linux (x86_64, arm64), macOS
-(Intel, Apple silicon) and Windows, with installer scripts:
+Each release on GitHub ships `cornu` (the app) and `cornu-cli` for Linux (x86_64, arm64) and macOS
+(Intel, Apple silicon), with installer scripts:
 
 ```sh
-# Linux and macOS
 curl --proto '=https' --tlsv1.2 -LsSf https://github.com/moulindavid/cornu/releases/latest/download/cornu-gui-installer.sh | sh
 curl --proto '=https' --tlsv1.2 -LsSf https://github.com/moulindavid/cornu/releases/latest/download/cornu-cli-installer.sh | sh
-```
-
-```powershell
-# Windows
-powershell -ExecutionPolicy Bypass -c "irm https://github.com/moulindavid/cornu/releases/latest/download/cornu-gui-installer.ps1 | iex"
-powershell -ExecutionPolicy Bypass -c "irm https://github.com/moulindavid/cornu/releases/latest/download/cornu-cli-installer.ps1 | iex"
 ```
 
 The archives and their SHA-256 checksums can also be downloaded from the release page.
