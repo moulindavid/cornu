@@ -91,6 +91,43 @@ async fn swagger_ui_initializer_scripts_lead_to_their_spec() {
 }
 
 #[tokio::test]
+async fn springdoc_swagger_config_wins_over_the_initializer_url() {
+    let server = serve(
+        "/swagger-ui/index.html",
+        ResponseTemplate::new(200)
+            .set_body_string(r#"<script src="./swagger-initializer.js"></script>"#),
+    )
+    .await;
+    let initializer = r#"window.ui = SwaggerUIBundle({
+        url: "/petstore/swagger.json",
+        "configUrl" : "/v3/api-docs/swagger-config",
+      });"#;
+    let config = r#"{"configUrl": "/v3/api-docs/swagger-config",
+        "urls": [{"url": "/v3/api-docs/public", "name": "public"}]}"#;
+    let petstore = SPEC.replace("Found", "Petstore");
+    for (route, body) in [
+        ("/swagger-ui/swagger-initializer.js", initializer),
+        ("/v3/api-docs/swagger-config", config),
+        ("/v3/api-docs/public", SPEC),
+        ("/petstore/swagger.json", petstore.as_str()),
+    ] {
+        Mock::given(method("GET"))
+            .and(path(route))
+            .respond_with(ResponseTemplate::new(200).set_body_string(body))
+            .mount(&server)
+            .await;
+    }
+    let found = discover(
+        &client(),
+        &format!("{}/swagger-ui/index.html", server.uri()),
+    )
+    .await
+    .unwrap();
+    assert_eq!(found.url, format!("{}/v3/api-docs/public", server.uri()));
+    assert_eq!(found.collection.root.name, "Found");
+}
+
+#[tokio::test]
 async fn missing_specs_and_dead_hosts_are_reported() {
     let server = MockServer::start().await;
     let error = discover(&client(), &server.uri()).await.unwrap_err();
