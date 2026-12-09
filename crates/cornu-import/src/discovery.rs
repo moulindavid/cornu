@@ -58,11 +58,24 @@ pub async fn discover(client: &HttpClient, url: &str) -> Result<Discovered, Disc
         });
     }
 
-    let mut linked = linked_specs(&page, &parsed);
-    for script in initializer_scripts(&page, &parsed) {
+    let mut texts = vec![page];
+    for script in initializer_scripts(&texts[0], &parsed) {
         if let Ok(Some(code)) = fetch(client, &script).await {
-            linked.extend(linked_specs(&code, &parsed));
+            texts.push(code);
         }
+    }
+    let mut linked = Vec::new();
+    for config in texts.iter().flat_map(|text| config_urls(text, &parsed)) {
+        if tried.contains(&config) {
+            continue;
+        }
+        tried.push(config.clone());
+        if let Ok(Some(body)) = fetch(client, &config).await {
+            linked.extend(config_specs(&body, &parsed));
+        }
+    }
+    for text in &texts {
+        linked.extend(linked_specs(text, &parsed));
     }
     for candidate in linked.into_iter().chain(candidates(&parsed)) {
         if tried.contains(&candidate) {
@@ -183,6 +196,40 @@ fn initializer_scripts(page: &str, url: &url::Url) -> Vec<String> {
         .collect()
 }
 
+/// The `configUrl` of a Swagger UI page or initializer: springdoc keeps Petstore's `url` in its
+/// initializer and names the real specs in this config, which Swagger UI reads in its place.
+fn config_urls(text: &str, page: &url::Url) -> Vec<String> {
+    let mut tokens = text.split(is_separator).filter(|token| !token.is_empty());
+    let mut urls = Vec::new();
+    while let Some(token) = tokens.next() {
+        if !token
+            .trim_end_matches(':')
+            .eq_ignore_ascii_case("configurl")
+        {
+            continue;
+        }
+        let value = tokens.find(|token| *token != ":");
+        if let Some(url) = value.and_then(|value| page.join(value).ok()) {
+            urls.push(url.to_string());
+        }
+    }
+    urls
+}
+
+/// The specs a Swagger UI config lists: its `urls`, then its `url`.
+fn config_specs(config: &str, page: &url::Url) -> Vec<String> {
+    let Ok(config) = serde_json::from_str::<serde_json::Value>(config) else {
+        return Vec::new();
+    };
+    let urls = config["urls"].as_array().into_iter().flatten();
+    urls.map(|entry| &entry["url"])
+        .chain([&config["url"]])
+        .filter_map(serde_json::Value::as_str)
+        .filter_map(|url| page.join(url).ok())
+        .map(String::from)
+        .collect()
+}
+
 fn is_separator(c: char) -> bool {
     c.is_whitespace() || "\"'`,=()<>;[]{}".contains(c)
 }
@@ -244,6 +291,36 @@ mod tests {
         assert!(
             linked_specs(r#"<script src="./swagger-ui-bundle.js"></script>"#, &page).is_empty()
         );
+    }
+
+    #[test]
+    fn swagger_ui_configs_name_their_specs() {
+        let page = url::Url::parse("https://api.example/swagger-ui/index.html").unwrap();
+        let springdoc = r#"window.ui = SwaggerUIBundle({
+            url: "https://petstore.swagger.io/v2/swagger.json",
+            "configUrl" : "/v3/api-docs/swagger-config",
+          });"#;
+        assert_eq!(
+            config_urls(springdoc, &page),
+            ["https://api.example/v3/api-docs/swagger-config"]
+        );
+        assert!(config_urls(r#"SwaggerUIBundle({url: "/openapi.json"})"#, &page).is_empty());
+
+        let groups = r#"{"configUrl": "/v3/api-docs/swagger-config",
+            "urls": [{"url": "/v3/api-docs/public", "name": "public"},
+                     {"url": "/v3/api-docs/admin", "name": "admin"}]}"#;
+        assert_eq!(
+            config_specs(groups, &page),
+            [
+                "https://api.example/v3/api-docs/public",
+                "https://api.example/v3/api-docs/admin"
+            ]
+        );
+        assert_eq!(
+            config_specs(r#"{"url": "/v3/api-docs"}"#, &page),
+            ["https://api.example/v3/api-docs"]
+        );
+        assert!(config_specs("not json", &page).is_empty());
     }
 
     #[test]
