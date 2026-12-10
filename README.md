@@ -55,6 +55,7 @@ cargo install --path crates/cornu-cli
 
 cornu-cli list                                   # every request, by path
 cornu-cli send users/get --env dev               # one request, with its full response
+cornu-cli send auth/check --no-follow            # the 3xx itself and its Location
 cornu-cli run users --env dev --var id=7         # a folder, then a summary
 cornu-cli run --env ci --data users.csv --bail   # the whole workspace, once per CSV row
 cornu-cli run --env ci --junit report.xml        # also a JUnit report for CI
@@ -73,6 +74,8 @@ writing anything, and `--dry-run` shows what would be imported.
 `--json` prints a stable JSON document instead of text, for scripts and agents: the resolved
 request (secret values hidden unless `--show-secrets`), the response, captures, test results and
 what scripts printed.
+A redirect to another host is flagged in both outputs. On an IAP host, a redirect to the Google
+sign-in page is an error rather than the sign-in page's 200.
 The exit code is `0` when every request passed, `1` when one failed or could not be sent, and `2`
 for a usage or workspace error. The CLI never prompts: an OAuth 2.0 authorization code token has
 to be fetched once from the app, client credentials tokens are fetched on their own.

@@ -110,6 +110,17 @@ impl ResponseView {
             let headers = format!("Headers ({})", response.headers.len());
             ui.selectable_value(&mut self.tab, Tab::Headers, headers);
         });
+        if let Some(redirect) = &response.redirect {
+            let (icon, color) = if redirect.other_host {
+                ("⚠ Redirected to another host:", ui.visuals().warn_fg_color)
+            } else {
+                ("↪ Redirected to", ui.visuals().weak_text_color())
+            };
+            ui.horizontal(|ui| {
+                ui.colored_label(color, icon);
+                ui.label(RichText::new(&redirect.url).monospace());
+            });
+        }
         ui.separator();
         match self.tab {
             Tab::Events => {
@@ -258,6 +269,7 @@ mod tests {
             headers: Vec::new(),
             body: body.to_vec(),
             elapsed: Duration::ZERO,
+            redirect: None,
         }
     }
 
@@ -305,6 +317,25 @@ mod tests {
         let shapes = format!("{:?}", output.shapes);
         assert!(
             shapes.contains("Events (1)") && shapes.contains("tick"),
+            "{shapes}"
+        );
+    }
+
+    #[test]
+    fn redirects_to_another_host_are_flagged() {
+        let mut view = ResponseView::new(Response {
+            redirect: Some(cornu_core::Redirect {
+                url: "https://accounts.google.com/signin".into(),
+                other_host: true,
+            }),
+            ..response(b"<html></html>")
+        });
+        let ctx = egui::Context::default();
+        let mut output = ctx.run_ui(Default::default(), |ui| view.show(ui));
+        output.textures_delta.clear();
+        let shapes = format!("{:?}", output.shapes);
+        assert!(
+            shapes.contains("another host") && shapes.contains("accounts.google.com"),
             "{shapes}"
         );
     }

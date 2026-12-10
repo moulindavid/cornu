@@ -80,6 +80,8 @@ struct RunArgs {
     path: Option<String>,
     #[command(flatten)]
     variables: VariableArgs,
+    #[command(flatten)]
+    http: HttpArgs,
     /// A CSV file: one iteration per row, with its columns as variables (col1, col2… without a
     /// header row).
     #[arg(long, value_name = "FILE")]
@@ -110,6 +112,15 @@ struct SendArgs {
     path: String,
     #[command(flatten)]
     variables: VariableArgs,
+    #[command(flatten)]
+    http: HttpArgs,
+}
+
+#[derive(Args)]
+struct HttpArgs {
+    /// Do not follow redirects: report the 3xx response and its Location.
+    #[arg(long)]
+    no_follow: bool,
 }
 
 fn parse_variable(text: &str) -> Result<(String, String), String> {
@@ -177,7 +188,7 @@ async fn execute(cli: Cli) -> Result<bool, String> {
         }
         Command::Init { .. } => unreachable!("handled before loading a workspace"),
         Command::Import(args) => {
-            let (client, _, _) = client(&workspace)?;
+            let (client, _, _) = client(&workspace, true)?;
             import::import(&mut workspace, &client, args, cli.json).await
         }
         Command::Send(args) => {
@@ -190,6 +201,7 @@ async fn execute(cli: Cli) -> Result<bool, String> {
             let run = Run {
                 workspace: &workspace,
                 variables: &args.variables,
+                follow: !args.http.no_follow,
                 json: cli.json,
             };
             let plan = run.plan(&[entry], Vec::new(), RunOptions::default())?;
@@ -216,6 +228,7 @@ async fn execute(cli: Cli) -> Result<bool, String> {
             let run = Run {
                 workspace: &workspace,
                 variables: &args.variables,
+                follow: !args.http.no_follow,
                 json: cli.json,
             };
             let plan = run.plan(&entries, rows, options)?;
@@ -263,9 +276,13 @@ fn init(dir: Option<&Path>, name: Option<&str>, json: bool) -> Result<bool, Stri
 }
 
 /// With the workspace's client settings, cookies and OAuth2 tokens, as in the app.
-fn client(workspace: &Workspace) -> Result<(HttpClient, CookieJar, TokenStore), String> {
+fn client(
+    workspace: &Workspace,
+    follow: bool,
+) -> Result<(HttpClient, CookieJar, TokenStore), String> {
     let root = &workspace.root;
-    let options = workspace.tree.settings.client.relative_to(root);
+    let mut options = workspace.tree.settings.client.relative_to(root);
+    options.follow_redirects &= follow;
     let (cookies, tokens) = (CookieJar::default(), TokenStore::default());
     if let Err(error) = cornu_storage::load_cookies(root, &cookies) {
         anstream::eprintln!("warning: {error}");
@@ -295,6 +312,7 @@ fn rows(
 struct Run<'a> {
     workspace: &'a Workspace,
     variables: &'a VariableArgs,
+    follow: bool,
     json: bool,
 }
 
@@ -368,7 +386,7 @@ impl Run<'_> {
         plan: RunPlan,
         mut each: impl FnMut(&StepResult),
     ) -> Result<(Vec<StepResult>, cornu_core::runner::RunSummary), String> {
-        let (client, cookies, tokens) = client(self.workspace)?;
+        let (client, cookies, tokens) = client(self.workspace, self.follow)?;
         let (tx, mut rx) = tokio::sync::mpsc::unbounded_channel();
         let run = tokio::spawn(async move {
             cornu_core::runner::run(&client, plan, &CancelToken::default(), tx).await

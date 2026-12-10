@@ -236,3 +236,36 @@ async fn failures_say_how_to_fix_them() {
         "{key}"
     );
 }
+
+#[tokio::test]
+async fn a_redirect_to_the_google_sign_in_page_is_an_error() {
+    let server = MockServer::start().await;
+    Mock::given(path("/token"))
+        .respond_with(ResponseTemplate::new(200).set_body_json(
+            serde_json::json!({"access_token": "a", "id_token": jwt("ada@example.com"), "expires_in": 3599}),
+        ))
+        .mount(&server)
+        .await;
+    Mock::given(path("/api"))
+        .respond_with(ResponseTemplate::new(302).insert_header(
+            "location",
+            "https://accounts.google.com/o/oauth2/v2/auth?client_id=iap",
+        ))
+        .mount(&server)
+        .await;
+    let dir = tempfile::tempdir().unwrap();
+    let client = HttpClient::new(&ClientOptions {
+        follow_redirects: false,
+        iap: Some(GoogleIap {
+            hosts: vec!["127.0.0.1".into()],
+            credentials: Some(credentials(&dir, &user(&server))),
+            ..Default::default()
+        }),
+        ..Default::default()
+    })
+    .unwrap();
+
+    let request = Request::new(Method::Get, format!("{}/api", server.uri()));
+    let error = client.send(&request).await.unwrap_err().to_string();
+    assert!(error.contains("IAP refused the token"), "{error}");
+}

@@ -8,6 +8,7 @@ fn response(body: &str) -> Response {
         headers: vec![("Location".into(), "/users/7".into())],
         body: body.as_bytes().to_vec(),
         elapsed: Duration::ZERO,
+        redirect: None,
     }
 }
 

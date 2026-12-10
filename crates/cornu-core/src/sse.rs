@@ -131,7 +131,7 @@ impl HttpClient {
             .timeout
             .map(|timeout| tokio::time::Instant::now() + timeout);
         let started = Instant::now();
-        let mut response = within(deadline, builder.send()).await??;
+        let (mut response, redirect) = within(deadline, self.execute(builder)).await??;
         let status = response.status().as_u16();
         let headers = response_headers(&response);
         let streaming = response
@@ -146,6 +146,7 @@ impl HttpClient {
                 headers,
                 body,
                 elapsed: started.elapsed(),
+                redirect,
             });
         }
 
@@ -154,6 +155,7 @@ impl HttpClient {
             headers: headers.clone(),
             body: Vec::new(),
             elapsed: started.elapsed(),
+            redirect: redirect.clone(),
         }));
         let mut parser = SseParser::default();
         let mut body = Vec::new();
@@ -177,6 +179,7 @@ impl HttpClient {
             headers,
             body,
             elapsed: started.elapsed(),
+            redirect,
         })
     }
 }

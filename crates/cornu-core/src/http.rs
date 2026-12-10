@@ -9,7 +9,8 @@ use url::Url;
 
 use crate::iap::{GoogleIap, IapCache, IapHeader, IapToken};
 use crate::{
-    Auth, Body, CookieJar, OAuth2, PartValue, Request, Response, Token, TokenStore, key_value,
+    Auth, Body, CookieJar, OAuth2, PartValue, Redirect, Request, Response, Token, TokenStore,
+    key_value,
 };
 
 /// Stored in the workspace's `cornu.toml`; relative paths are relative to the workspace.
@@ -215,6 +216,8 @@ pub struct HttpClient {
     iap: IapCache,
 }
 
+const GOOGLE_SIGN_IN_HOST: &str = "accounts.google.com";
+
 fn builder(options: &ClientOptions) -> Result<reqwest::ClientBuilder, SendError> {
     let redirect = if options.follow_redirects {
         redirect::Policy::limited(options.max_redirects)
@@ -326,7 +329,7 @@ impl HttpClient {
     pub async fn send(&self, request: &Request) -> Result<Response, SendError> {
         let builder = self.prepare(request).await?;
         let started = Instant::now();
-        let response = builder.send().await?;
+        let (response, redirect) = self.execute(builder).await?;
         let (status, headers) = (response.status().as_u16(), response_headers(&response));
         let body = response.bytes().await?.to_vec();
         Ok(Response {
@@ -334,7 +337,22 @@ impl HttpClient {
             headers,
             body,
             elapsed: started.elapsed(),
+            redirect,
         })
+    }
+
+    /// Sends the request, noting where redirects led.
+    pub(crate) async fn execute(
+        &self,
+        builder: reqwest::RequestBuilder,
+    ) -> Result<(reqwest::Response, Option<Redirect>), SendError> {
+        let (client, request) = builder.build_split();
+        let request = request?;
+        let sent = request.url().clone();
+        let response = client.execute(request).await?;
+        self.check_iap(&sent, &response)?;
+        let redirect = Redirect::between(&sent, response.url());
+        Ok((response, redirect))
     }
 
     /// The request ready to send, with its auth, headers and body.
@@ -427,6 +445,34 @@ impl HttpClient {
         let value = HeaderValue::from_str(&format!("Bearer {}", token.token))
             .map_err(|_| SendError::Iap("the token is not a valid header value".into()))?;
         headers.insert(name, value);
+        Ok(())
+    }
+
+    /// IAP sends a request it does not accept to the Google sign-in page.
+    fn check_iap(&self, sent: &Url, response: &reqwest::Response) -> Result<(), SendError> {
+        let Some(config) = &self.options.iap else {
+            return Ok(());
+        };
+        if !sent.host_str().is_some_and(|host| config.applies_to(host)) {
+            return Ok(());
+        }
+        let location = response
+            .headers()
+            .get(reqwest::header::LOCATION)
+            .and_then(|value| value.to_str().ok())
+            .and_then(|location| sent.join(location).ok());
+        let landed = [Some(response.url()), location.as_ref()];
+        if landed
+            .into_iter()
+            .flatten()
+            .any(|url| url.host_str() == Some(GOOGLE_SIGN_IN_HOST))
+        {
+            return Err(SendError::Iap(
+                "IAP refused the token and redirected to the Google sign-in page: check the \
+                 audience and the gcloud login"
+                    .into(),
+            ));
+        }
         Ok(())
     }
 

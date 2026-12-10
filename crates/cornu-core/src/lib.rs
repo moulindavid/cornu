@@ -36,7 +36,7 @@ pub use oauth2::{
     ClientAuth, DEFAULT_REDIRECT_URI, Grant, OAuth2, Token, TokenFileError, TokenStore,
 };
 pub use request::{Request, Resolved};
-pub use response::Response;
+pub use response::{Redirect, Response};
 pub use script::{NamedScripts, ScriptOutput, Scripts, post_response, pre_request};
 pub use sse::{SseEvent, SseParser, Streamed, is_event_stream};
 pub use variables::{DYNAMIC_VARIABLES, Interpolated, Segment, Variables, is_dynamic, segments};

@@ -203,6 +203,9 @@ async fn redirects_follow_option() {
 
     let followed = client().send(&request).await.unwrap();
     assert_eq!((followed.status, followed.text().as_ref()), (200, "moved"));
+    let redirect = followed.redirect.unwrap();
+    assert_eq!(redirect.url, format!("{}/new", server.uri()));
+    assert!(!redirect.other_host);
 
     let options = ClientOptions {
         follow_redirects: false,
@@ -215,6 +218,30 @@ async fn redirects_follow_option() {
         .unwrap();
     assert_eq!(not_followed.status, 302);
     assert_eq!(not_followed.header("location"), Some("/new"));
+    assert_eq!(not_followed.redirect, None);
+}
+
+#[tokio::test]
+async fn redirects_to_another_host_are_flagged() {
+    let server = MockServer::start().await;
+    let elsewhere = server.uri().replace("127.0.0.1", "localhost");
+    Mock::given(path("/api"))
+        .respond_with(
+            ResponseTemplate::new(302).insert_header("location", format!("{elsewhere}/login")),
+        )
+        .mount(&server)
+        .await;
+    Mock::given(path("/login"))
+        .respond_with(ResponseTemplate::new(200))
+        .mount(&server)
+        .await;
+
+    let request = Request::new(Method::Get, format!("{}/api", server.uri()));
+    let response = client().send(&request).await.unwrap();
+    assert_eq!(response.status, 200);
+    let redirect = response.redirect.unwrap();
+    assert_eq!(redirect.url, format!("{elsewhere}/login"));
+    assert!(redirect.other_host);
 }
 
 #[tokio::test]

@@ -9,7 +9,7 @@ use wiremock::{Mock, MockServer, ResponseTemplate};
 
 struct Fixture {
     dir: tempfile::TempDir,
-    _runtime: tokio::runtime::Runtime,
+    runtime: tokio::runtime::Runtime,
     server: MockServer,
 }
 
@@ -89,7 +89,7 @@ fn fixture() -> Fixture {
         .unwrap();
     Fixture {
         dir,
-        _runtime: runtime,
+        runtime,
         server,
     }
 }
@@ -439,4 +439,41 @@ fn scripts_print_and_test_in_both_outputs() {
     );
     assert_eq!(json["assertions"][0]["passed"], true);
     assert_eq!(json["assertions"][1]["passed"], false);
+}
+
+#[test]
+fn redirects_to_another_host_are_shown_and_can_be_kept() {
+    let fixture = fixture();
+    let elsewhere = fixture.server.uri().replace("127.0.0.1", "localhost");
+    fixture.runtime.block_on(
+        Mock::given(path("/hello/moved"))
+            .respond_with(
+                ResponseTemplate::new(302)
+                    .insert_header("location", format!("{elsewhere}/hello/ada")),
+            )
+            .mount(&fixture.server),
+    );
+    let args = ["send", "api/3-hello", "--env", "dev", "--var", "name=moved"];
+
+    let followed = cli(fixture.dir.path(), &args);
+    assert_eq!(followed.code, 0, "{}{}", followed.stdout, followed.stderr);
+    assert!(
+        followed.stdout.contains(&format!(
+            "redirected to another host: {elsewhere}/hello/ada"
+        )),
+        "{}",
+        followed.stdout
+    );
+    let json = cli(fixture.dir.path(), &[&args[..], &["--json"]].concat()).json();
+    assert_eq!(json["response"]["redirect"]["other_host"], true);
+
+    let kept = cli(fixture.dir.path(), &[&args[..], &["--no-follow"]].concat());
+    assert_eq!(kept.code, 1);
+    assert!(kept.stdout.contains("302"), "{}", kept.stdout);
+    assert!(
+        kept.stdout
+            .contains(&format!("Location: {elsewhere}/hello/ada")),
+        "{}",
+        kept.stdout
+    );
 }

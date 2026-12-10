@@ -851,6 +851,7 @@ mod tests {
             headers: Vec::new(),
             body: body.as_bytes().to_vec(),
             elapsed: Duration::from_millis(12),
+            redirect: None,
         }
     }
 
