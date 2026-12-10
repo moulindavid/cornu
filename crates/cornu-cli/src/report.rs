@@ -53,6 +53,9 @@ pub fn print_result(result: &StepResult, names: &[String], iterations: usize) {
             anstream::println!("{RED}✘ ERR{RED:#}  {method:<7} {name}  {RED}{error}{RED:#}");
         }
     }
+    if let Ok(response) = &result.outcome {
+        print_redirect(response);
+    }
     for assertion in result
         .assertions
         .iter()
@@ -80,6 +83,23 @@ pub fn print_result(result: &StepResult, names: &[String], iterations: usize) {
             "    {YELLOW}⚠{YELLOW:#} unresolved variables: {}",
             result.unresolved.join(", ")
         );
+    }
+}
+
+fn print_redirect(response: &Response) {
+    if let Some(redirect) = response
+        .redirect
+        .as_ref()
+        .filter(|redirect| redirect.other_host)
+    {
+        anstream::println!(
+            "    {YELLOW}⚠{YELLOW:#} redirected to another host: {}",
+            redirect.url
+        );
+    } else if (300..400).contains(&response.status)
+        && let Some(location) = response.header("location")
+    {
+        anstream::println!("    {DIM}↪{DIM:#} Location: {location}");
     }
 }
 
@@ -153,6 +173,10 @@ pub fn result_json(result: &StepResult, names: &[String], masker: &Masker) -> Va
                 "status": response.status,
                 "elapsed_ms": millis(response.elapsed),
                 "size": response.size(),
+                "redirect": response.redirect.as_ref().map(|redirect| json!({
+                    "url": masker.mask(&redirect.url),
+                    "other_host": redirect.other_host,
+                })),
                 "headers": response.headers.iter().map(|(name, value)| json!([name, value])).collect::<Vec<_>>(),
                 "body": response.text(),
             });

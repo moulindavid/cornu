@@ -329,6 +329,7 @@ mod tests {
             headers: Vec::new(),
             body: Vec::new(),
             elapsed: Duration::from_millis(12),
+            redirect: None,
         };
         tx.send(SocketUpdate::Connected(handshake)).unwrap();
         tx.send(SocketUpdate::Event(WsEvent::Sent(WsMessage::Text(

@@ -423,6 +423,7 @@ mod tests {
             headers: vec![("Content-Type".into(), "application/json".into())],
             body: br#"{"data": [{"id": 4, "role": "user"}, {"id": 9, "role": "admin"}]}"#.to_vec(),
             elapsed: Duration::from_millis(12),
+            redirect: None,
         };
         let script = r#"
             let users = response.json.data;
@@ -508,6 +509,7 @@ mod tests {
             headers: Vec::new(),
             body: Vec::new(),
             elapsed: Duration::ZERO,
+            redirect: None,
         };
         let script = r#"
             test("sha256", sha256("abc") == "ba7816bf8f01cfea414140de5dae2223b00361a396177a9cb410ff61f20015ad");

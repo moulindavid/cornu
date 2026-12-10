@@ -169,6 +169,7 @@ impl HttpClient {
                 headers: headers.clone(),
                 body: Vec::new(),
                 elapsed: started.elapsed(),
+                redirect: None,
             }));
         }
 
@@ -216,6 +217,7 @@ impl HttpClient {
             headers,
             body: serde_json::to_vec_pretty(&body).unwrap_or_default(),
             elapsed: started.elapsed(),
+            redirect: None,
         })
     }
 

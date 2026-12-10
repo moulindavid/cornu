@@ -137,6 +137,7 @@ impl HttpClient {
             headers,
             body: Vec::new(),
             elapsed,
+            redirect: None,
         };
         Ok((handshake, WebSocket { stream }))
     }

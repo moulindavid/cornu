@@ -10,6 +10,7 @@ fn response(status: u16) -> Response {
         headers: vec![("Content-Type".into(), "application/json".into())],
         body: br#"{"id":7,"name":"Ada Lovelace","tags":["a","b"],"admin":false}"#.to_vec(),
         elapsed: Duration::from_millis(120),
+        redirect: None,
     }
 }
 
