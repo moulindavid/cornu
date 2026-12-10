@@ -131,3 +131,24 @@ fn assertions_are_stored_compactly_in_toml() {
     );
     assert_eq!(toml::from_str::<Request>(&text).unwrap(), request);
 }
+
+#[test]
+fn one_of_takes_a_list_with_wildcards() {
+    let one_of =
+        |expected: &str| Assertion::new(AssertSource::Status, "", Operator::OneOf, expected);
+    for (status, expected, passes) in [
+        (200, "2xx, 409", true),
+        (409, "2xx,409", true),
+        (204, "2XX", true),
+        (404, "2xx,409", false),
+        (2000, "2xx", false),
+    ] {
+        let result = one_of(expected).check(&response(status));
+        assert_eq!(result.passed(), passes, "{status} one of {expected}");
+    }
+    assert_eq!(one_of("2xx,409").to_string(), "status one of 2xx,409");
+    assert_eq!(
+        one_of("2xx").check(&response(500)).error.as_deref(),
+        Some("got 500")
+    );
+}

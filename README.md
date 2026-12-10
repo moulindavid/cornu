@@ -15,7 +15,7 @@ and plain text files you can commit to git.
 - Import from Postman collections and environments, OpenAPI / Swagger and cURL
 - Data-driven runs: replace a variable by a list of values or a CSV file (with or without header)
 - Request chaining: capture response values (JSONPath, headers, status) into variables
-- Response tests: assert on status, headers, JSONPath values, time and size
+- Response tests: assert on status, headers, JSONPath values, time and size (`status one of 2xx, 409`)
 - Pre-request and post-response scripts in [Rhai](https://rhai.rs), on requests and folders: change the request, sign it (HMAC, SHA-256), set variables, add tests
 - Cookie jar per workspace, kept outside git, with a viewer to inspect and delete cookies
 - OAuth 2.0: client credentials and authorization code with PKCE, tokens fetched, cached and refreshed automatically
@@ -60,6 +60,10 @@ cornu-cli send orders/amend --body @amend.json -H 'If-Match: 3'   # body and hea
 cornu-cli run users --env dev --var id=7         # a folder, then a summary
 cornu-cli run --env ci --data users.csv --bail   # the whole workspace, once per CSV row
 cornu-cli run --env ci --junit report.xml        # also a JUnit report for CI
+cornu-cli run orders/amend --env prod --data amendments.csv \
+  --expect 2xx,409 --log amend.jsonl --bail      # a bulk send: 409 is fine, one JSON line per row
+cornu-cli run orders/amend --env prod --data amendments.csv \
+  --log amend.jsonl --resume                     # after a stop: only the rows that did not pass
 cornu-cli envs                                   # environments, secrets hidden
 
 cornu-cli init                                   # make the current folder a workspace

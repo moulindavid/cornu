@@ -542,3 +542,64 @@ fn captures_are_kept_for_the_next_send_of_the_same_environment() {
         "per environment"
     );
 }
+
+#[test]
+fn bulk_runs_expect_statuses_log_each_row_and_resume() {
+    let fixture = fixture();
+    let dir = fixture.dir.path();
+    std::fs::write(dir.join("names.csv"), "name\nada\nzoe\nbob\n").unwrap();
+    let run = |extra: &[&str]| {
+        let base = [
+            "run",
+            "api/3-hello",
+            "--env",
+            "dev",
+            "--data",
+            "names.csv",
+            "--log",
+            "log.jsonl",
+        ];
+        cli(dir, &[&base[..], extra].concat())
+    };
+
+    let expected = run(&["--expect", "2xx,404", "--bail"]);
+    assert_eq!(expected.code, 0, "{}", expected.stdout);
+    assert!(expected.stdout.contains("3 passed"), "{}", expected.stdout);
+    std::fs::remove_file(dir.join("log.jsonl")).unwrap();
+
+    let first = run(&[]);
+    assert_eq!(first.code, 1, "{}", first.stdout);
+    let log = std::fs::read_to_string(dir.join("log.jsonl")).unwrap();
+    let lines: Vec<Value> = log
+        .lines()
+        .map(|line| serde_json::from_str(line).unwrap())
+        .collect();
+    assert_eq!(lines.len(), 3, "{log}");
+    let zoe = lines.iter().find(|line| line["row"] == 2).unwrap();
+    assert_eq!(zoe["passed"], false);
+    assert_eq!(zoe["status"], 404);
+    assert_eq!(zoe["variables"]["name"], "zoe");
+    assert_eq!(zoe["name"], "api/3-hello");
+
+    fixture.runtime.block_on(
+        Mock::given(path("/hello/zoe"))
+            .respond_with(ResponseTemplate::new(200))
+            .mount(&fixture.server),
+    );
+    let resumed = run(&["--resume"]);
+    assert_eq!(resumed.code, 0, "{}", resumed.stdout);
+    assert!(
+        resumed.stdout.contains("resuming: 1 of 3 rows left")
+            && resumed.stdout.contains("1 passed"),
+        "{}",
+        resumed.stdout
+    );
+
+    let done = run(&["--resume"]);
+    assert_eq!(done.code, 0);
+    assert!(
+        done.stdout.contains("every row already passed"),
+        "{}",
+        done.stdout
+    );
+}

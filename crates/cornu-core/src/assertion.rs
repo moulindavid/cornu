@@ -56,10 +56,12 @@ pub enum Operator {
     GreaterOrEqual,
     Exists,
     NotExists,
+    /// A comma-separated list, where `x` stands for any character: `2xx, 409`.
+    OneOf,
 }
 
 impl Operator {
-    pub const ALL: [Operator; 10] = [
+    pub const ALL: [Operator; 11] = [
         Operator::Equals,
         Operator::NotEquals,
         Operator::Contains,
@@ -70,6 +72,7 @@ impl Operator {
         Operator::GreaterOrEqual,
         Operator::Exists,
         Operator::NotExists,
+        Operator::OneOf,
     ];
 
     pub fn label(self) -> &'static str {
@@ -84,6 +87,7 @@ impl Operator {
             Operator::GreaterOrEqual => ">=",
             Operator::Exists => "exists",
             Operator::NotExists => "not exists",
+            Operator::OneOf => "one of",
         }
     }
 
@@ -188,6 +192,9 @@ fn compare(operator: Operator, actual: &str, expected: &str) -> Result<(), Strin
         Operator::NotEquals => actual != expected,
         Operator::Contains => actual.contains(expected),
         Operator::NotContains => !actual.contains(expected),
+        Operator::OneOf => expected
+            .split(',')
+            .any(|pattern| matches_pattern(actual, pattern.trim())),
         _ => {
             let (Ok(left), Ok(right)) = (actual.parse::<f64>(), expected.parse::<f64>()) else {
                 return Err(format!(
@@ -207,6 +214,14 @@ fn compare(operator: Operator, actual: &str, expected: &str) -> Result<(), Strin
     } else {
         Err(format!("got {actual}"))
     }
+}
+
+fn matches_pattern(actual: &str, pattern: &str) -> bool {
+    actual.chars().count() == pattern.chars().count()
+        && actual
+            .chars()
+            .zip(pattern.chars())
+            .all(|(a, p)| p.eq_ignore_ascii_case(&'x') || a == p)
 }
 
 impl fmt::Display for Assertion {
