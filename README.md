@@ -56,6 +56,7 @@ cargo install --path crates/cornu-cli
 cornu-cli list                                   # every request, by path
 cornu-cli send users/get --env dev               # one request, with its full response
 cornu-cli send auth/check --no-follow            # the 3xx itself and its Location
+cornu-cli send orders/amend --body @amend.json -H 'If-Match: 3'   # body and headers for this send only
 cornu-cli run users --env dev --var id=7         # a folder, then a summary
 cornu-cli run --env ci --data users.csv --bail   # the whole workspace, once per CSV row
 cornu-cli run --env ci --junit report.xml        # also a JUnit report for CI

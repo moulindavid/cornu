@@ -1,4 +1,5 @@
 mod import;
+mod overrides;
 mod report;
 mod workspace;
 
@@ -114,6 +115,8 @@ struct SendArgs {
     variables: VariableArgs,
     #[command(flatten)]
     http: HttpArgs,
+    #[command(flatten)]
+    overrides: overrides::Overrides,
 }
 
 #[derive(Args)]
@@ -198,13 +201,15 @@ async fn execute(cli: Cli) -> Result<bool, String> {
                     args.path
                 ));
             };
+            let mut entry = entry.clone();
+            args.overrides.apply(&mut entry.request)?;
             let run = Run {
                 workspace: &workspace,
                 variables: &args.variables,
                 follow: !args.http.no_follow,
                 json: cli.json,
             };
-            let plan = run.plan(&[entry], Vec::new(), RunOptions::default())?;
+            let plan = run.plan(&[&entry], Vec::new(), RunOptions::default())?;
             run.send(plan).await
         }
         Command::Run(args) => {
