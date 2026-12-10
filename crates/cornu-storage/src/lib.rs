@@ -1,3 +1,4 @@
+mod captures;
 mod cookies;
 mod edit;
 mod history;
@@ -15,6 +16,7 @@ use cornu_core::{
 use serde::de::DeserializeOwned;
 use serde::{Deserialize, Serialize};
 
+pub use captures::{CAPTURES_DIR, Captures, captures_path, load_captures, save_captures};
 pub use cookies::{COOKIES_FILE, cookies_path, load_cookies, save_cookies};
 pub use edit::moved_path;
 pub use history::{HISTORY_FILE, HISTORY_LIMIT, History, HistoryEntry, Outcome};

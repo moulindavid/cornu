@@ -72,6 +72,9 @@ struct VariableArgs {
     /// Print secret values instead of hiding them.
     #[arg(long)]
     show_secrets: bool,
+    /// Leave out the values captured by earlier runs; new captures are still saved.
+    #[arg(long)]
+    fresh: bool,
 }
 
 #[derive(Args)]
@@ -326,6 +329,31 @@ impl Run<'_> {
         workspace::environment(self.workspace, self.variables.env.as_deref())
     }
 
+    fn environment_name(&self) -> Result<Option<&str>, String> {
+        Ok(self
+            .environment()?
+            .map(|environment| environment.name.as_str()))
+    }
+
+    /// Later results win, so the last value captured is the one kept.
+    fn save_captures(&self, results: &[StepResult]) -> Result<(), String> {
+        let new = results
+            .iter()
+            .flat_map(|result| &result.captured)
+            .filter_map(|captured| Some((captured.variable.clone(), captured.value.clone().ok()?)));
+        let mut new = new.peekable();
+        if new.peek().is_none() {
+            return Ok(());
+        }
+        let root = &self.workspace.root;
+        let environment = self.environment_name()?;
+        let mut captures =
+            cornu_storage::load_captures(root, environment).map_err(|error| error.to_string())?;
+        captures.extend(new);
+        cornu_storage::save_captures(root, environment, &captures)
+            .map_err(|error| error.to_string())
+    }
+
     fn plan(
         &self,
         entries: &[&cornu_storage::RequestEntry],
@@ -333,6 +361,15 @@ impl Run<'_> {
         options: RunOptions,
     ) -> Result<(RunPlan, Vec<String>), String> {
         let environment = self.environment()?;
+        let captured = if self.variables.fresh {
+            cornu_storage::Captures::new()
+        } else {
+            cornu_storage::load_captures(&self.workspace.root, self.environment_name()?)
+                .unwrap_or_else(|error| {
+                    anstream::eprintln!("warning: {error}");
+                    cornu_storage::Captures::new()
+                })
+        };
         let steps = entries
             .iter()
             .map(|entry| {
@@ -341,6 +378,7 @@ impl Run<'_> {
                 let variables = self
                     .workspace
                     .variables(&entry.path, environment)
+                    .with_layer(captured.clone())
                     .with_layer(self.variables.variables.iter().cloned());
                 let scripts = self
                     .workspace
@@ -404,6 +442,9 @@ impl Run<'_> {
         let summary = run.await.map_err(|error| error.to_string())?;
         self.save_state(&cookies, &tokens);
         results.sort_by_key(|result| (result.iteration, result.step));
+        if let Err(error) = self.save_captures(&results) {
+            anstream::eprintln!("warning: could not save the captured values: {error}");
+        }
         Ok((results, summary))
     }
 

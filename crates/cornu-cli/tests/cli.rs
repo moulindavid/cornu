@@ -143,7 +143,7 @@ fn run_chains_captures_and_reports_each_request() {
 
     let failing = cli(
         fixture.dir.path(),
-        &["run", "api/2-profile", "--env", "dev"],
+        &["run", "api/2-profile", "--env", "dev", "--fresh"],
     );
     assert_eq!(failing.code, 1);
     assert!(
@@ -514,4 +514,31 @@ fn send_takes_a_body_and_headers_from_the_command_line() {
 
     let saved = std::fs::read_to_string(fixture.dir.path().join("api/1-login.req.toml")).unwrap();
     assert!(!saved.contains("ada"), "{saved}");
+}
+
+#[test]
+fn captures_are_kept_for_the_next_send_of_the_same_environment() {
+    let fixture = fixture();
+    let dir = fixture.dir.path();
+    let profile = |extra: &[&str]| {
+        cli(
+            dir,
+            &[&["send", "api/2-profile", "--env", "dev"], extra].concat(),
+        )
+    };
+    assert_eq!(profile(&[]).code, 1, "nothing captured yet");
+
+    assert_eq!(cli(dir, &["send", "api/1-login", "--env", "dev"]).code, 0);
+    let saved = std::fs::read_to_string(dir.join(".cornu/captures/dev.toml")).unwrap();
+    assert!(saved.contains(r#"token = "t-123""#), "{saved}");
+
+    let output = profile(&[]);
+    assert_eq!(output.code, 0, "{}{}", output.stdout, output.stderr);
+    assert_eq!(profile(&["--fresh"]).code, 1);
+    assert_eq!(profile(&["--var", "token=wrong"]).code, 1, "--var wins");
+    assert_eq!(
+        cli(dir, &["send", "api/2-profile"]).code,
+        1,
+        "per environment"
+    );
 }
