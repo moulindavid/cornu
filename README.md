@@ -75,6 +75,9 @@ writing anything, and `--dry-run` shows what would be imported.
 `--json` prints a stable JSON document instead of text, for scripts and agents: the resolved
 request (secret values hidden unless `--show-secrets`), the response, captures, test results and
 what scripts printed.
+Values captured by a response are saved per environment in `.cornu/captures/` (git-ignored) and
+used by the next `send` or `run`: log in once, then call the other requests. `--var` still wins,
+and `--fresh` leaves the saved values out.
 A redirect to another host is flagged in both outputs. On an IAP host, a redirect to the Google
 sign-in page is an error rather than the sign-in page's 200.
 The exit code is `0` when every request passed, `1` when one failed or could not be sent, and `2`
