@@ -4,7 +4,7 @@ use std::process::Command;
 use cornu_core::{Assertion, Capture, Environment, KeyValue, Method, Operator, Request};
 use cornu_storage::{EnvironmentEntry, RequestEntry, Workspace};
 use serde_json::Value;
-use wiremock::matchers::{header, method, path};
+use wiremock::matchers::{body_string, header, method, path};
 use wiremock::{Mock, MockServer, ResponseTemplate};
 
 struct Fixture {
@@ -476,4 +476,42 @@ fn redirects_to_another_host_are_shown_and_can_be_kept() {
         "{}",
         kept.stdout
     );
+}
+
+#[test]
+fn send_takes_a_body_and_headers_from_the_command_line() {
+    let fixture = fixture();
+    fixture.runtime.block_on(
+        Mock::given(method("POST"))
+            .and(path("/login"))
+            .and(header("content-type", "application/json"))
+            .and(header("x-amendment", "2"))
+            .and(body_string(r#"{"user": "ada"}"#))
+            .respond_with(ResponseTemplate::new(201))
+            .with_priority(1)
+            .mount(&fixture.server),
+    );
+    let output = cli(
+        fixture.dir.path(),
+        &[
+            "send",
+            "api/1-login",
+            "--env",
+            "dev",
+            "--body",
+            r#"{"user": "{{name}}"}"#,
+            "-H",
+            "X-Amendment: 2",
+            "--json",
+        ],
+    );
+    assert_eq!(
+        output.json()["response"]["status"],
+        201,
+        "{}",
+        output.stdout
+    );
+
+    let saved = std::fs::read_to_string(fixture.dir.path().join("api/1-login.req.toml")).unwrap();
+    assert!(!saved.contains("ada"), "{saved}");
 }
