@@ -1,3 +1,4 @@
+mod bulk;
 mod import;
 mod overrides;
 mod report;
@@ -105,6 +106,16 @@ struct RunArgs {
     /// Stop at the first failure.
     #[arg(long)]
     bail: bool,
+    /// The statuses that pass, like 2xx,409: in place of the 2xx rule and of the requests' own
+    /// status tests.
+    #[arg(long, value_name = "STATUSES", value_parser = bulk::parse_expect)]
+    expect: Option<String>,
+    /// Append one JSON line per request to this file as it completes, with its CSV row.
+    #[arg(long, value_name = "FILE")]
+    log: Option<PathBuf>,
+    /// Skip the CSV rows that already passed in the --log file.
+    #[arg(long, requires_all = ["log", "data"])]
+    resume: bool,
     /// Also write a JUnit XML report, for CI test reports.
     #[arg(long, value_name = "FILE")]
     junit: Option<PathBuf>,
@@ -224,10 +235,31 @@ async fn execute(cli: Cli) -> Result<bool, String> {
                     args.path.as_deref().unwrap_or("the workspace")
                 ));
             }
-            let rows = match &args.data {
-                Some(path) => rows(path, args.header, args.no_header)?,
+            let mut rows: Vec<(usize, _)> = match &args.data {
+                Some(path) => rows(path, args.header, args.no_header)?
+                    .into_iter()
+                    .enumerate()
+                    .map(|(index, row)| (index + 1, row))
+                    .collect(),
                 None => Vec::new(),
             };
+            if args.resume
+                && let Some(log) = &args.log
+            {
+                let total = rows.len();
+                let passed = bulk::passed_rows(log, entries.len())?;
+                rows.retain(|(number, _)| !passed.contains(number));
+                if rows.is_empty() {
+                    if !cli.json {
+                        println!("every row already passed in {}", log.display());
+                    }
+                    return Ok(true);
+                }
+                if !cli.json {
+                    println!("resuming: {} of {total} rows left", rows.len());
+                }
+            }
+            let (numbers, rows): (Vec<_>, Vec<_>) = rows.into_iter().unzip();
             let options = RunOptions {
                 concurrency: args.concurrency,
                 delay: Duration::from_millis(args.delay),
@@ -239,8 +271,15 @@ async fn execute(cli: Cli) -> Result<bool, String> {
                 follow: !args.http.no_follow,
                 json: cli.json,
             };
-            let plan = run.plan(&entries, rows, options)?;
-            run.run(plan, args.junit.as_deref()).await
+            let (mut plan, names) = run.plan(&entries, rows.clone(), options)?;
+            if let Some(statuses) = &args.expect {
+                bulk::expect(&mut plan.steps, statuses);
+            }
+            let log = match &args.log {
+                Some(path) => Some(bulk::Log::open(path, numbers, rows)?),
+                None => None,
+            };
+            run.run((plan, names), args.junit.as_deref(), log).await
         }
     }
 }
@@ -452,6 +491,7 @@ impl Run<'_> {
         &self,
         (plan, names): (RunPlan, Vec<String>),
         junit: Option<&Path>,
+        mut log: Option<bulk::Log>,
     ) -> Result<bool, String> {
         let masker = self.masker()?;
         let iterations = plan.iterations();
@@ -460,6 +500,9 @@ impl Run<'_> {
             .execute(plan, |result| {
                 if !json {
                     report::print_result(result, &names, iterations);
+                }
+                if let Some(Err(error)) = log.as_mut().map(|log| log.write(result, &names)) {
+                    anstream::eprintln!("warning: {error}");
                 }
             })
             .await?;
