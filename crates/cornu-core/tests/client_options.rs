@@ -57,14 +57,18 @@ impl Pki {
 /// only accepts clients holding a certificate signed by it.
 async fn https_server(pki: &Pki, client_ca: bool) -> String {
     let leaf = pki.leaf(&["localhost"], ExtendedKeyUsagePurpose::ServerAuth);
-    let builder = rustls::ServerConfig::builder();
+    let provider = Arc::new(rustls::crypto::aws_lc_rs::default_provider());
+    let builder = rustls::ServerConfig::builder_with_provider(provider.clone())
+        .with_safe_default_protocol_versions()
+        .unwrap();
     let builder = if client_ca {
         let mut roots = rustls::RootCertStore::empty();
         let ca = rustls::pki_types::pem::PemObject::from_pem_slice(pki.ca.as_bytes()).unwrap();
         roots.add(ca).unwrap();
-        let verifier = rustls::server::WebPkiClientVerifier::builder(Arc::new(roots))
-            .build()
-            .unwrap();
+        let verifier =
+            rustls::server::WebPkiClientVerifier::builder_with_provider(Arc::new(roots), provider)
+                .build()
+                .unwrap();
         builder.with_client_cert_verifier(verifier)
     } else {
         builder.with_no_client_auth()
